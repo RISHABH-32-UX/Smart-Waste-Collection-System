@@ -20,7 +20,7 @@ export const ROLE_HOME: Record<Role, string> = {
  * Defaults safely to false (authentication enabled) if missing or invalid.
  */
 export function isAuthBypassed(): boolean {
-  const flag = "false";
+  const flag = process.env.NEXT_PUBLIC_BYPASS_AUTH ?? "false";
   return flag?.trim().toLowerCase() === "true";
 }
 
@@ -46,13 +46,36 @@ export function clearSession() {
   window.dispatchEvent(new Event("smart-waste-session"));
 }
 
+function fallbackErrorMessage(status: number) {
+  if (status === 400) return "Please check the report details and try again.";
+  if (status === 401) return "Your session has expired. Please sign in and try again.";
+  if (status === 403) return "You do not have permission to perform this action.";
+  if (status === 404) return "The requested item could not be found.";
+  if (status === 409) return "This item changed before your request could be completed. Please refresh and try again.";
+  if (status >= 500) return "The server could not process your request. Please try again.";
+  return "The request could not be completed. Please try again.";
+}
+
+async function responseErrorMessage(response: Response) {
+  const body = await response.text();
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed === "object" && parsed !== null && "message" in parsed && typeof parsed.message === "string" && parsed.message.trim()) {
+      return parsed.message;
+    }
+  } catch {
+    // Non-JSON errors use the safe status-specific fallback below.
+  }
+  return fallbackErrorMessage(response.status);
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getAccessToken() ?? getSession()?.accessToken;
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: { ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
   });
-  if (!response.ok) throw new Error((await response.text()) || `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(await responseErrorMessage(response));
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }
 
@@ -64,6 +87,6 @@ export async function authorizedBlob(path: string): Promise<Blob> {
   const response = await fetch(`${API_URL}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  if (!response.ok) throw new Error((await response.text()) || `Unable to load file (${response.status})`);
+  if (!response.ok) throw new Error(await responseErrorMessage(response));
   return response.blob();
 }

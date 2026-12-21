@@ -30,6 +30,8 @@ type Complaint = {
   createdAt: string;
 };
 
+type SubmissionFeedback = "pending" | "success" | "error" | null;
+
 function locate(): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(
@@ -49,7 +51,7 @@ export default function ReportPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [message, setMessage] = useState("");
-  const [isError, setIsError] = useState(false);
+  const [feedback, setFeedback] = useState<SubmissionFeedback>(null);
   const [history, setHistory] = useState<Complaint[]>([]);
   const [busy, setBusy] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -86,13 +88,13 @@ export default function ReportPage() {
     e.preventDefault();
     if (!file) {
       setMessage("Add a site photo first.");
-      setIsError(true);
+      setFeedback("error");
       return;
     }
     setBusy(true);
     try {
       setMessage("Getting secure location and uploading photo…");
-      setIsError(false);
+      setFeedback("pending");
       const form = new FormData();
       form.append("file", file);
       const upload = await api<{ assetId: string }>("/uploads", {
@@ -100,7 +102,7 @@ export default function ReportPage() {
         body: form,
       });
       const location = await locate();
-      await api("/complaints", {
+      const complaint = await api<{ status: string }>("/complaints", {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({
@@ -111,12 +113,20 @@ export default function ReportPage() {
       });
       setDescription("");
       setFile(null);
-      setMessage("Complaint submitted for verification.");
-      setIsError(false);
+      if (complaint.status === "VERIFIED") {
+        setMessage("Report verified and ready for municipal dispatch.");
+        setFeedback("success");
+      } else if (complaint.status === "SUPERVISION_REVIEW") {
+        setMessage("A nearby active report already exists. Your evidence was sent for supervisor review.");
+        setFeedback("pending");
+      } else {
+        setMessage("Report received. It is awaiting supervisor verification.");
+        setFeedback("pending");
+      }
       refresh();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Submission failed");
-      setIsError(true);
+      setFeedback("error");
     } finally {
       setBusy(false);
     }
@@ -292,19 +302,23 @@ export default function ReportPage() {
           {message && (
             <div
               className={`mt-6 rounded-xl border p-4 text-xs transition-all ${
-                isError
+                feedback === "error"
                   ? "border-red-200 bg-red-50 text-red-800"
-                  : "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : feedback === "success"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
               }`}
             >
               <div className="flex items-center gap-2">
-                {isError ? (
+                {feedback === "error" ? (
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                ) : (
+                ) : feedback === "success" ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                ) : (
+                  <Clock className="w-4 h-4 text-amber-700 shrink-0" />
                 )}
                 <p className="font-bold">
-                  {isError ? "Submission Notice" : "Submission Successful"}
+                  {feedback === "error" ? "Submission Notice" : feedback === "success" ? "Report Verified" : "Awaiting Supervisor Review"}
                 </p>
               </div>
               <p className="mt-1 pl-6 text-slate-700">{message}</p>

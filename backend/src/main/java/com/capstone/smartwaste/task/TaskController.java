@@ -3,6 +3,10 @@ package com.capstone.smartwaste.task;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -57,29 +61,25 @@ public class TaskController {
 
   /** Admin-only: cancel a corrupted or misaligned task and return its complaints to VERIFIED. */
   @DeleteMapping("/admin/tasks/{taskId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID taskId, @RequestBody(required = false) CancelBody body) {
+  public void cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID taskId, @Valid @RequestBody(required = false) CancelBody body) {
     tasks.cancel(taskId, UUID.fromString(jwt.getSubject()), body == null ? null : body.reason());
   }
-  public record CancelBody(String reason) { }
+  public record CancelBody(@Size(max=500) String reason) { }
   @GetMapping("/supervisor/tasks/{taskId}/resolution-review")
   public TaskService.TaskDetail resolutionReviewDetail(@PathVariable UUID taskId) { return tasks.resolutionReviewDetail(taskId); }
   public record CreateTaskBody(@NotNull UUID workerId, @NotNull TaskService.AssignmentMode assignmentMode,
-                               @NotNull String priority, Instant dueAt, @NotEmpty List<UUID> complaintIds,
+                               @NotNull @Pattern(regexp = "LOW|MEDIUM|HIGH|CRITICAL") String priority, Instant dueAt, @NotEmpty List<UUID> complaintIds,
                                List<CoordinateBody> boundary) { }
-  public record CoordinateBody(double latitude, double longitude) { }
-  public record LocationEvent(double latitude, double longitude, Double accuracyMeters, String capturedAt) implements com.capstone.smartwaste.task.LocationEvent {
-    @Override
-    public Instant getCapturedAt() {
-        try {
-            return capturedAt != null ? Instant.parse(capturedAt) : Instant.now();
-        } catch (Exception e) {
-            System.out.println("Invalid timestamp format, using current time: " + Instant.now());
-            return Instant.now();
-        }
-    }
-}
+  public record CoordinateBody(@DecimalMin(value="-90.0") @DecimalMax(value="90.0") double latitude,
+                               @DecimalMin(value="-180.0") @DecimalMax(value="180.0") double longitude) { }
+  public record LocationEvent(double latitude, double longitude, Double accuracyMeters, Instant capturedAt) implements com.capstone.smartwaste.task.LocationEvent {
+    @Override public Instant getCapturedAt() { return capturedAt != null ? capturedAt : Instant.now(); }
+  }
 
-public record LocationBody(double latitude, double longitude, Double accuracyMeters, String capturedAt) {
+  public record LocationBody(@DecimalMin(value="-90.0") @DecimalMax(value="90.0") double latitude,
+                             @DecimalMin(value="-180.0") @DecimalMax(value="180.0") double longitude,
+                             @DecimalMin(value="0.0") @DecimalMax(value="100.0") Double accuracyMeters,
+                             Instant capturedAt) {
     public LocationEvent toLocationEvent() {
         return new LocationEvent(latitude, longitude, accuracyMeters, capturedAt);
     }

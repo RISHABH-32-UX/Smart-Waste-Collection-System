@@ -35,13 +35,14 @@ public class AuthService {
 
   @Transactional
   public AuthResponse register(RegisterRequest request) {
-    Integer exists = jdbc.queryForObject("select count(*) from app_users where email = ?", Integer.class, request.email());
+    String email = request.email().trim().toLowerCase();
+    Integer exists = jdbc.queryForObject("select count(*) from app_users where email = ?", Integer.class, email);
     if (exists != null && exists > 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
     String role = SELF_SERVICE_ROLES.contains(request.role()) ? request.role() : "CITIZEN";
     UUID id = UUID.randomUUID();
     jdbc.update("insert into app_users(id,email,password_hash,full_name,phone,role) values (?,?,?,?,?,?)",
-      id, request.email().trim().toLowerCase(), passwords.encode(request.password()), request.fullName().trim(), request.phone(), role);
-    return issue(id, request.email(), role);
+      id, email, passwords.encode(request.password()), request.fullName().trim(), request.phone(), role);
+    return issue(id, email, role);
   }
 
   public AuthResponse login(LoginRequest request) {

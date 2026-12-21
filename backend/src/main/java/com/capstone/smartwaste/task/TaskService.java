@@ -37,6 +37,8 @@ public class TaskService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one complaint is required");
     if (request.workerId() == null || request.assignmentMode() == null)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a worker and assignment mode");
+    if (!List.of("LOW", "MEDIUM", "HIGH", "CRITICAL").contains(request.priority()))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Task priority is invalid");
     if (!isEligibleWorker(request.workerId()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected user is not an active worker");
 
@@ -203,29 +205,6 @@ public class TaskService {
     return assigned;
   }
 
-  /** Periodically check if queued tasks can be assigned early (e.g. when a worker finishes). */
-  @Transactional
-  public void checkQueuedTasks() {
-    List<QueuedTask> queued = jdbc.query("""
-      select t.id,t.queued_worker_id from tasks t
-      where t.status='QUEUED' and t.queued_worker_id is not null
-      for update skip locked
-      """, (rs, row) -> new QueuedTask(
-          UUID.fromString(rs.getString("id")), nullableUuid(rs, "queued_worker_id")));
-    for (QueuedTask q : queued) {
-      if (q.workerId() != null && isWorkerFree(q.workerId())) {
-        lockWorker(q.workerId());
-        jdbc.update(
-          "update tasks set assigned_worker_id=?,queued_worker_id=null,queued_for_at=null,status='ASSIGNED',updated_at=now() where id=? and status='QUEUED'",
-          q.workerId(), q.taskId());
-        jdbc.update(
-          "update complaints set status='ASSIGNED',updated_at=now() from task_complaints tc where tc.task_id=? and tc.complaint_id=complaints.id and complaints.status='ASSIGNMENT_QUEUED'",
-          q.taskId());
-        audit(null, "QUEUED_TASK_EARLY_ASSIGNED", "TASK", q.taskId());
-      }
-    }
-  }
-
   // ── Worker location & geofence arrival ─────────────────────────────
 
   @Transactional
@@ -278,6 +257,8 @@ public class TaskService {
       Integer.class, taskId, workerId);
     if (taskCount == null || taskCount != 1)
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Task is not active for this worker");
+    if (!dwellEvidence(taskId, workerId))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Record an accurate in-geofence location before confirming arrival");
 
     jdbc.update(
       "update tasks set status='ON_SITE',updated_at=now() where id=? and status in ('ASSIGNED','ACCEPTED')",
@@ -392,7 +373,11 @@ public class TaskService {
 
   private void createGeofence(UUID geofenceId, List<UUID> complaintIds, List<Coordinate> boundary) {
     if (boundary != null && !boundary.isEmpty()) {
-      jdbc.update("insert into geofences(id,boundary) values (?,ST_GeogFromText(?))", geofenceId, toWkt(boundary));
+      String boundaryWkt = toWkt(boundary);
+      Boolean valid = jdbc.queryForObject("select ST_IsValid(ST_GeomFromText(?,4326))", Boolean.class, boundaryWkt);
+      if (!Boolean.TRUE.equals(valid))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Geofence boundary is invalid");
+      jdbc.update("insert into geofences(id,boundary) values (?,ST_GeogFromText(?))", geofenceId, boundaryWkt);
       return;
     }
     int created = jdbc.update(
@@ -464,7 +449,8 @@ public class TaskService {
       join tasks t on t.id=l.task_id
       join geofences g on g.id=t.geofence_id
       where l.task_id=? and l.worker_id=? and l.recorded_at > now() - interval '90 seconds'
-      and ST_Covers(g.boundary::geometry, l.point::geometry)
+       and l.accuracy_meters <= 50
+       and ST_Covers(g.boundary::geometry, l.point::geometry)
       """, Integer.class, taskId, workerId);
     return count != null && count >= 2;
   }
@@ -495,6 +481,9 @@ public class TaskService {
     if (boundary.size() < 3)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Geofence needs at least 3 points");
     List<Coordinate> points = new ArrayList<>(boundary);
+    if (points.stream().anyMatch(point -> !Double.isFinite(point.latitude()) || !Double.isFinite(point.longitude())
+        || point.latitude() < -90 || point.latitude() > 90 || point.longitude() < -180 || point.longitude() > 180))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Geofence coordinates are out of range");
     Coordinate first = points.get(0), last = points.get(points.size() - 1);
     if (first.longitude() != last.longitude() || first.latitude() != last.latitude())
       points.add(first);

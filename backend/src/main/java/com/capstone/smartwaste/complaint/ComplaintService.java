@@ -1,8 +1,10 @@
 package com.capstone.smartwaste.complaint;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -12,10 +14,42 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class ComplaintService {
   private final JdbcTemplate jdbc;
-  public ComplaintService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+  private final long cooldownHours;
+
+  public ComplaintService(JdbcTemplate jdbc, @Value("${app.complaints.cooldown-hours:24}") long cooldownHours) {
+    this.jdbc = jdbc;
+    this.cooldownHours = Math.max(1, cooldownHours);
+  }
 
   @Transactional
   public ComplaintView create(UUID citizenId, CreateComplaint request) {
+    // A report within 50 metres of an active report is treated as the same incident.
+    // The caller receives the shared incident rather than creating another work item.
+    OffsetDateTime cooldownCutoff = OffsetDateTime.now().minusHours(cooldownHours);
+    List<UUID> recentComplaints = jdbc.query("""
+        select id from complaints
+        where status not in ('CLOSED','REJECTED','CANCELLED')
+          and ST_DWithin(location, ST_SetSRID(ST_MakePoint(?,?),4326)::geography, 50)
+          and created_at > ?
+        order by created_at desc
+        limit 1 for update
+        """, (rs, row) -> rs.getObject("id", UUID.class), request.longitude(), request.latitude(), cooldownCutoff);
+
+    if (!recentComplaints.isEmpty()) {
+      UUID existingId = recentComplaints.get(0);
+      jdbc.update("update complaints set status='SUPERVISION_REVIEW',updated_at=now(),version=version+1 where id=? and status='PENDING_VERIFICATION'",
+        existingId);
+      for (UUID assetId : request.beforeAssetIds()) {
+        int owned = jdbc.queryForObject("select count(*) from media_assets where id=? and owner_id=?", Integer.class, assetId, citizenId);
+        if (owned != 1) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Image is not owned by current user");
+        jdbc.update("insert into complaint_media(complaint_id,asset_id,kind) values (?,?,'BEFORE') on conflict do nothing", existingId, assetId);
+      }
+      audit(citizenId, "COMPLAINT_DUPLICATE_ROUTED", "COMPLAINT", existingId);
+      // This is intentionally privileged: duplicate reporters are allowed to see the
+      // shared incident's non-PII public details, but not the reporter detail endpoint.
+      return find(existingId, citizenId, true);
+    }
+
     UUID id = UUID.randomUUID();
     jdbc.update("""
         insert into complaints(id,citizen_id,status,description,location)
@@ -41,7 +75,7 @@ public class ComplaintService {
     return jdbc.query("""
       select id,status,description,ST_Y(location::geometry) latitude,ST_X(location::geometry) longitude,
              ai_severity,created_at,updated_at from complaints
-      where status='PENDING_VERIFICATION' order by created_at asc
+      where status='PENDING_VERIFICATION' or status='SUPERVISION_REVIEW' order by created_at asc
       """, (rs, row) -> view(rs));
   }
 
@@ -86,8 +120,10 @@ public class ComplaintService {
 
   @Transactional
   public ComplaintView verify(UUID complaintId, UUID supervisorId, boolean approved, String severity) {
-    int updated = jdbc.update("update complaints set status=?,ai_severity=coalesce(?,ai_severity),updated_at=now(),version=version+1 where id=? and status='PENDING_VERIFICATION'",
-      approved ? "VERIFIED" : "REJECTED", severity, complaintId);
+    int updated = jdbc.update("""
+        update complaints set status=?,ai_severity=coalesce(?,ai_severity),updated_at=now(),version=version+1
+        where id=? and status in ('PENDING_VERIFICATION','SUPERVISION_REVIEW')
+        """, approved ? "VERIFIED" : "REJECTED", severity, complaintId);
     if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT, "Complaint is no longer awaiting verification");
     audit(supervisorId, approved ? "COMPLAINT_APPROVED" : "COMPLAINT_REJECTED", "COMPLAINT", complaintId);
     return find(complaintId, supervisorId, true);

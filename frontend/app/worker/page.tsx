@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import { checkInAtTask } from "../../lib/task-location";
 import { RequireRole } from "../../components/RequireRole";
 import { StatusBadge } from "../../components/StatusBadge";
 import { WorkerTaskWorkspace } from "../../components/WorkerTaskWorkspace";
@@ -58,11 +59,18 @@ export default function WorkerPage() {
     setBusyTaskId(taskId);
     setMessage("");
     try {
-      await api(`/worker/tasks/${taskId}/arrive`, { method: "POST" });
-      setMessage("Arrived on-site! You can now view the task and upload your cleanup proof.");
-      setIsError(false);
-      await refresh();
-      setSelectedTaskId(taskId);
+      const result = await checkInAtTask(taskId);
+      if (!result.entryConfirmed) {
+        setMessage(result.insideGeofence
+          ? "GPS accuracy is too low to confirm arrival. Move to an open area and try again."
+          : "You are outside the assigned geofence. Move to the reported site and try again.");
+        setIsError(true);
+      } else {
+        setMessage("Your in-geofence arrival has been verified. You can now upload cleanup proof.");
+        setIsError(false);
+        await refresh();
+        setSelectedTaskId(taskId);
+      }
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Failed to proceed to task.");
       setIsError(true);

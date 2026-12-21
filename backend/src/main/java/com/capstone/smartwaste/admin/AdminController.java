@@ -9,6 +9,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -42,7 +44,7 @@ public class AdminController {
   }
 
   @PutMapping("/{id}/role") @Transactional
-  public UserView setRole(@AuthenticationPrincipal Jwt admin, @PathVariable UUID id, @RequestBody RoleRequest request) {
+  public UserView setRole(@AuthenticationPrincipal Jwt admin, @PathVariable UUID id, @Valid @RequestBody RoleRequest request) {
     UUID actorId = UUID.fromString(admin.getSubject());
     if (actorId.equals(id) && request.role() != Role.ADMIN)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Administrators cannot remove their own admin role");
@@ -106,7 +108,7 @@ public class AdminController {
   }
 
   public enum Role { CITIZEN, WORKER, SUPERVISOR, ADMIN }
-  public record RoleRequest(Role role) { }
+  public record RoleRequest(@NotNull Role role) { }
   public record ActiveRequest(boolean active) { }
   public record UserView(UUID id, String email, String fullName, String phone, String role, boolean active, Instant createdAt) { }
   public record UserAnalytics(long totalUsers, long activeUsers, long revokedUsers, long citizens, long workers, long supervisors, long admins) { }

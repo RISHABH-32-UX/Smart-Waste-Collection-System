@@ -2,6 +2,7 @@
 
 import { ChangeEvent, useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { checkInAtTask } from "../lib/task-location";
 import { AssignedTaskMap } from "./AssignedTaskMap";
 import { PrivateImage } from "./PrivateImage";
 import { StatusBadge } from "./StatusBadge";
@@ -49,11 +50,18 @@ export function WorkerTaskWorkspace({ taskId, onClose, onResolutionSubmitted }: 
     setBusy(true);
     setMessage("");
     try {
-      await api(`/worker/tasks/${taskId}/arrive`, { method: "POST" });
-      setDetail(current => current ? { ...current, task: { ...current.task, status: "ON_SITE" } } : current);
-      setMessage("You have arrived at the collection site. You can now take after-cleanup photos and submit your work.");
-      setIsError(false);
-      onResolutionSubmitted();
+      const result = await checkInAtTask(taskId);
+      if (!result.entryConfirmed) {
+        setMessage(result.insideGeofence
+          ? "GPS accuracy is too low to confirm arrival. Move to an open area and try again."
+          : "You are outside the assigned geofence. Move to the reported site and try again.");
+        setIsError(true);
+      } else {
+        setDetail(current => current ? { ...current, task: { ...current.task, status: result.taskStatus } } : current);
+        setMessage("Your in-geofence arrival has been verified. You can now submit cleanup evidence.");
+        setIsError(false);
+        onResolutionSubmitted();
+      }
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Unable to update arrival status.");
       setIsError(true);

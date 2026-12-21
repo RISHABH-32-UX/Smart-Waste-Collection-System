@@ -48,7 +48,7 @@ public class DemoAccountSeeder implements CommandLineRunner {
             if (exists != null && exists > 0) continue;
             jdbc.update("insert into app_users(id,email,password_hash,full_name,phone,role) values (?,?,?,?,?,?)",
                 UUID.randomUUID(), account.email(), passwords.encode(DEMO_PASSWORD), account.fullName(), null, account.role());
-            log.info("Seeded demo {} account {} (password: {})", account.role(), account.email(), DEMO_PASSWORD);
+            log.info("Seeded demo {} account {}", account.role(), account.email());
         }
     }
 }

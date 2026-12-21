@@ -41,8 +41,17 @@ public class SecurityConfig {
   private final SecretKey key;
   private final ActiveUserFilter activeUserFilter;
 
-  public SecurityConfig(@Value("${app.jwt.secret}") String secret, ActiveUserFilter activeUserFilter) {
-    this.key = new SecretKeySpec(Base64.getDecoder().decode(secret), "HmacSHA256");
+  public SecurityConfig(@Value("${app.jwt.secret:}") String secret, ActiveUserFilter activeUserFilter) {
+    byte[] decodedSecret;
+    try {
+      decodedSecret = Base64.getDecoder().decode(secret);
+    } catch (IllegalArgumentException exception) {
+      throw new IllegalStateException("JWT_SECRET must be valid base64", exception);
+    }
+    if (decodedSecret.length < 32) {
+      throw new IllegalStateException("JWT_SECRET must be a base64-encoded key of at least 32 bytes");
+    }
+    this.key = new SecretKeySpec(decodedSecret, "HmacSHA256");
     this.activeUserFilter = activeUserFilter;
   }
 
@@ -68,9 +77,9 @@ public class SecurityConfig {
   }
 
   @Bean
-  CorsConfigurationSource corsConfigurationSource() {
+  CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins}") String allowedOrigins) {
     CorsConfiguration config = new CorsConfiguration();
-    config.setAllowedOrigins(List.of("http://localhost:3000"));
+    config.setAllowedOrigins(List.of(allowedOrigins.split(",")).stream().map(String::trim).filter(value -> !value.isEmpty()).toList());
     config.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
     config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

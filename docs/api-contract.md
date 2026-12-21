@@ -24,4 +24,4 @@ If the supervisor rejects the evidence, the task becomes `REWORK_REQUIRED` and i
 
 ## Worker assignment and queue rule
 
-At task creation the service locks and assigns the preferred free worker. If that worker is busy but another active worker is free, it assigns that available worker instead. A queue reservation is created only when no worker is free. Once a queued task reaches its configured delay, the scheduler assigns it to any free worker; it does not wait unnecessarily for the originally reserved worker.
+At task creation the service locks and assigns the preferred free worker. If that worker is busy but another active worker is free, it assigns that available worker instead. A queue reservation is created only when the supervisor deliberately chooses a queued mode for a busy worker. Once a queued task reaches its configured delay, the scheduler assigns it to any free worker; it does not wait unnecessarily for the originally reserved worker.

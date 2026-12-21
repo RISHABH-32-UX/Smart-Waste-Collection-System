@@ -97,6 +97,10 @@ export function CameraCapture({ onCapture, disabled = false }: Props) {
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+      setMessage("Please choose a JPEG, PNG, or WEBP image no larger than 10 MB.");
+      return;
+    }
     onCapture(file);
     setMessage("Photo selected and ready to submit.");
     if (fileInputRef.current) {

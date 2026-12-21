@@ -17,6 +17,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='
 if errorlevel 1 exit /b %errorlevel%
 
 :run
+rem Local-development convenience: keep production startup fail-fast while making
+rem `mvnw.cmd spring-boot:run` usable without committing a signing key. A supplied
+rem JWT_SECRET always takes precedence; this temporary key changes every run.
+if not defined JWT_SECRET (
+  for /f "delims=" %%A in ('powershell -NoProfile -Command "$bytes=New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); [Convert]::ToBase64String($bytes)"') do set "JWT_SECRET=%%A"
+  echo JWT_SECRET was not set; generated a temporary local-development signing key.
+)
 call "%MAVEN_HOME%\bin\mvn.cmd" %*
 exit /b %errorlevel%
 

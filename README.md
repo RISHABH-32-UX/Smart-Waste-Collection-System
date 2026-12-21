@@ -47,6 +47,7 @@ cd D:\project__
 docker compose up -d db
 
 cd backend
+$bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); $env:JWT_SECRET = [Convert]::ToBase64String($bytes)
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -63,9 +64,9 @@ Web: `http://localhost:3000`
 
 The backend runs Flyway migrations automatically. Public sign-up (`/register`) creates a **Citizen** or **Municipal worker** account — supervisor and admin accounts can never be self-registered.
 
-### Demo accounts (seeded automatically)
+### Demo accounts (optional local seed)
 
-On startup the backend seeds one account per role (idempotent; disable with `SEED_DEMO_ACCOUNTS=false`). Password for all four: `CleanCity#Demo2026`
+Demo accounts are disabled by default. For local demonstrations only, set `SEED_DEMO_ACCOUNTS=true` before starting the backend. The seed is idempotent. Password for all four: `CleanCity#Demo2026`.
 
 | Email | Role | Lands on |
 |---|---|---|
@@ -90,4 +91,4 @@ The Admin Console can then assign exactly one role to every other account.
 
 After a supervisor approves a complaint, it appears in **Verified reports awaiting allocation**. The supervisor can assign it immediately only to an active worker with no unfinished task, or queue it for a currently busy worker after a two- or three-hour minimum delay. Each worker can have only one queued task.
 
-The backend checks queued tasks every minute. It assigns a queued task only after the selected delay and only once its reserved worker is free; otherwise it retries every 15 minutes. This prevents active workers from being double-booked.
+The backend checks queued tasks every minute. It assigns queued work only after the selected delay and to a worker who is free at that time; otherwise it retries every 15 minutes. This prevents active workers from being double-booked.

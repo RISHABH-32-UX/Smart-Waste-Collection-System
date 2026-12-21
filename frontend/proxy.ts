@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthBypassed } from "./lib/api";
 
-// Server-side route gate: every role-specific dashboard is only reachable
-// after sign-in, and only by the one role that owns it. The definitive
-// authorization check remains the backend JWT; this middleware blocks
-// unauthenticated/wrong-role page renders before they happen.
+// Optimistic route gate only. The backend JWT authorization remains authoritative.
 const ROUTE_ROLES: Record<string, string[]> = {
   "/report": ["CITIZEN"],
   "/worker": ["WORKER"],
@@ -19,13 +16,11 @@ const HOME_BY_ROLE: Record<string, string> = {
   ADMIN: "/admin",
 };
 
-export function middleware(request: NextRequest) {
-  if (isAuthBypassed()) {
-    return NextResponse.next();
-  }
+export function proxy(request: NextRequest) {
+  if (isAuthBypassed()) return NextResponse.next();
 
   const { pathname } = request.nextUrl;
-  const prefix = Object.keys(ROUTE_ROLES).find((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const prefix = Object.keys(ROUTE_ROLES).find((route) => pathname === route || pathname.startsWith(`${route}/`));
   const role = request.cookies.get("sw_role")?.value;
   if (pathname === "/profile") {
     if (role) return NextResponse.next();
@@ -35,7 +30,6 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
   if (!prefix) return NextResponse.next();
-
   if (!role) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

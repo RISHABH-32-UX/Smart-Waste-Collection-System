@@ -16,14 +16,19 @@ spring:
 
 app:
   jwt:
-    # Development-only 32-byte base64 key. Supply JWT_SECRET in every real deployment.
-    secret: ${JWT_SECRET:c21hcnR3YXN0ZS1kZXZlbG9wbWVudC1rZXktMzItYnl0ZXM=}
+    # Required in every environment; use a random base64-encoded 32-byte key.
+    secret: ${JWT_SECRET:}
     issuer: ${JWT_ISSUER:smart-waste-api}
   storage:
     local-directory: ${LOCAL_UPLOAD_DIRECTORY:var/uploads}
   seed:
-    # Dev/demo convenience: one account per role at first startup. Turn off with SEED_DEMO_ACCOUNTS=false.
-    demo-accounts: ${SEED_DEMO_ACCOUNTS:true}
+    # Opt-in only: demo credentials must never be created by a production startup.
+    demo-accounts: ${SEED_DEMO_ACCOUNTS:false}
+
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  complaints:
+    cooldown-hours: ${COMPLAINT_COOLDOWN_HOURS:24}
 
 server:
   error:
